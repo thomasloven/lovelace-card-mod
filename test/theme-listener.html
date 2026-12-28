@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>card-mod listener lifecycle</title>
+<!-- Run npm run build, then serve this file and ../card-mod.js over HTTP. -->
+<home-assistant></home-assistant>
+<main style="--card-mod-theme: test"></main>
+<output>pending</output>
+<script type="module">
+  const output = document.querySelector("output");
+  const host = document.querySelector("main");
+  const theme = {};
+  customElements.define("home-assistant", class extends HTMLElement {});
+  document.querySelector("home-assistant").hass = {
+    themes: {theme: "test", themes: {test: theme}},
+    connection: {subscribeEvents() {}},
+  };
+
+  // Count actual registrations, including listeners added before first mount.
+  const listeners = new Set();
+  for (const [method, operation] of [["addEventListener", "add"], ["removeEventListener", "delete"]]) {
+    const original = document[method].bind(document);
+    document[method] = (name, fn, options) => {
+      if (name === "cm_update") listeners[operation](fn);
+      return original(name, fn, options);
+    };
+  }
+  function check(condition, message) {
+    if (!condition) throw Error(message);
+  }
+  const update = () => document.dispatchEvent(new CustomEvent("cm_update", {
+    detail: {variablesChanged: true},
+  }));
+  async function checkStyle(card, value) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    check(card.styles.includes(value), `missing theme style: ${value}`);
+  }
+
+  try {
+    await import("../card-mod.js");
+    const initial = listeners.size;
+    for (let i = 0; i < 10; i++) {
+      const card = document.createElement("card-mod");
+      card.type = "card";
+      card.styles = ":host { display: block; }";
+      theme["card-mod-card"] = ":host { color: red; }";
+      host.append(card);
+      await checkStyle(card, "red");
+      check(listeners.size === initial + 1, "expected one active theme listener");
+      theme["card-mod-card"] = ":host { color: blue; }";
+      update();
+      await checkStyle(card, "blue");
+      card.remove();
+      check(listeners.size === initial, "detached card retained by document");
+      theme["card-mod-card"] = ":host { color: green; }";
+      update();
+      host.append(card);
+      await checkStyle(card, "green");
+      check(listeners.size === initial + 1, "missing or duplicate listener on reconnect");
+      card.remove();
+      check(listeners.size === initial, "reconnected card leaked");
+    }
+    output.textContent = "pass";
+  } catch (error) {
+    output.textContent = String(error);
+    throw error;
+  }
+</script>
