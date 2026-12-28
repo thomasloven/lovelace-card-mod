@@ -72,23 +72,15 @@ export class CardMod extends LitElement {
     return apply_card_mod_compatible;
   }
 
-  constructor() {
-    super();
-
-    // cm_update is issued when themes are reloaded
-    document.addEventListener("cm_update", (ev: CustomEvent) => {
-      // Don't process disconnected elements
-      this.dynamicVariablesHaveChanged = ev.detail?.variablesChanged || false;
-      if (!this.isConnected) {
-        this._processStylesOnConnect = true;
-        return;
-      }
-      this._process_styles(this.card_mod_input);
-    });
-  }
+  // A listener on document keeps the entire detached dashboard alive.
+  private _onThemeUpdate = (ev: CustomEvent) => {
+    this.dynamicVariablesHaveChanged = ev.detail?.variablesChanged || false;
+    this._process_styles(this.card_mod_input);
+  };
 
   connectedCallback() {
     super.connectedCallback();
+    document.addEventListener("cm_update", this._onThemeUpdate);
     if (this._processStylesOnConnect) {
       this._processStylesOnConnect = false;
       this._debug("Processing styles on (Re)connect:", 
@@ -110,6 +102,10 @@ export class CardMod extends LitElement {
   }
 
   disconnectedCallback() {
+    document.removeEventListener("cm_update", this._onThemeUpdate);
+    // A cached card can miss both a theme reload and a panel change.
+    this.dynamicVariablesHaveChanged = true;
+    this._processStylesOnConnect = true;
     super.disconnectedCallback();
     this._disconnect();
   }
